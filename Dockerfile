@@ -32,9 +32,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # "Server Action ... was not found on the server" the moment it invokes one.
 # Pinning a stable key here keeps action IDs (for unchanged actions) the same
 # across builds. Passed as a BuildKit secret, not ARG/ENV, so the value never
-# lands in an image layer or the registry build cache.
-RUN --mount=type=secret,id=server_actions_encryption_key,required=true \
-    NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/server_actions_encryption_key)" pnpm build
+# lands in an image layer or the registry build cache. Not marked `required`:
+# falls back to Next.js's default random-per-build key (today's behavior)
+# until the SERVER_ACTIONS_ENCRYPTION_KEY GitHub secret exists.
+RUN --mount=type=secret,id=server_actions_encryption_key \
+    NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/server_actions_encryption_key 2>/dev/null || true)" pnpm build
 
 # ── runner stage ────────────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
