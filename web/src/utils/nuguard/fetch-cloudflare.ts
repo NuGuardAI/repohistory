@@ -8,14 +8,12 @@ interface CfDailyNode {
 
 interface CfCountryNode {
   dimensions: { clientCountryName: string; date: string };
-  sum: { requests: number };
-  uniq: { uniques: number };
+  count: number;
 }
 
 interface CfUrlNode {
   dimensions: { clientRequestPath: string; date: string };
-  sum: { requests: number };
-  uniq: { uniques: number };
+  count: number;
 }
 
 interface CfGraphQLResponse {
@@ -41,6 +39,16 @@ function lastNDays(n: number): { since: string; until: string } {
   };
 }
 
+// httpRequestsAdaptiveGroups (per-country / per-URL breakdown) is capped at a
+// 1-day query range on this zone's plan, unlike httpRequests1dGroups below —
+// so it's queried for a single completed day (yesterday) per run, and history
+// accumulates day by day through the existing ON CONFLICT upserts.
+function yesterday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().split('T')[0];
+}
+
 export async function fetchCloudflare(): Promise<boolean> {
   const token = process.env.CLOUDFLARE_API_TOKEN;
   const zoneId = process.env.CLOUDFLARE_ZONE_ID;
@@ -51,8 +59,9 @@ export async function fetchCloudflare(): Promise<boolean> {
 
   const sql = getDb();
   const { since, until } = lastNDays(30);
+  const day = yesterday();
 
-  // Single GraphQL request covering daily totals, per-country uniques, and top URLs
+  // Single GraphQL request covering daily totals, per-country breakdown, and top URLs
   const query = `
     query {
       viewer {
@@ -68,22 +77,18 @@ export async function fetchCloudflare(): Promise<boolean> {
           }
           countryGroups: httpRequestsAdaptiveGroups(
             limit: 500
-            filter: { date_geq: "${since}", date_leq: "${until}" }
-            dimensions: [clientCountryName, date]
+            filter: { date_geq: "${day}", date_leq: "${day}" }
           ) {
+            count
             dimensions { clientCountryName date }
-            sum { requests }
-            uniq { uniques }
           }
           urlGroups: httpRequestsAdaptiveGroups(
             limit: 50
-            filter: { date_geq: "${since}", date_leq: "${until}" }
-            dimensions: [clientRequestPath, date]
-            orderBy: [uniq_uniques_DESC]
+            filter: { date_geq: "${day}", date_leq: "${day}" }
+            orderBy: [count_DESC]
           ) {
+            count
             dimensions { clientRequestPath date }
-            sum { requests }
-            uniq { uniques }
           }
         }
       }
@@ -132,14 +137,16 @@ export async function fetchCloudflare(): Promise<boolean> {
     `;
   }
 
-  // Per-country unique visitors
+  // Per-country breakdown. httpRequestsAdaptiveGroups doesn't expose a uniq
+  // field (unlike httpRequests1dGroups), so unique_visitors is left at the
+  // schema default (0) here — only request counts are available per-country.
   const countryRows = (zone.countryGroups ?? [])
     .filter(n => n.dimensions.clientCountryName?.length === 2)
     .map(node => ({
       date: node.dimensions.date,
       country_code: node.dimensions.clientCountryName,
-      requests: node.sum.requests,
-      unique_visitors: node.uniq.uniques,
+      requests: node.count,
+      unique_visitors: 0,
     }));
 
   if (countryRows.length > 0) {
@@ -151,14 +158,14 @@ export async function fetchCloudflare(): Promise<boolean> {
     `;
   }
 
-  // Top URLs with unique visitors
+  // Top URLs by request count (see note above: no uniq field available here)
   const urlRows = (zone.urlGroups ?? [])
     .filter(n => n.dimensions.clientRequestPath)
     .map(node => ({
       date: node.dimensions.date,
       url_path: node.dimensions.clientRequestPath,
-      requests: node.sum.requests,
-      unique_visitors: node.uniq.uniques,
+      requests: node.count,
+      unique_visitors: 0,
     }));
 
   if (urlRows.length > 0) {
