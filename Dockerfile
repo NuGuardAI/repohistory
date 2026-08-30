@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:20-alpine AS base
 
 # Install pnpm — pinned to match the packageManager field in web/package.json
@@ -24,7 +25,16 @@ ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
 ENV DATABASE_URL=postgres://build:build@localhost:5432/build
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+
+# Server Actions get a fresh random encryption key per build by default. On
+# this app's Single-revision Container App, a deploy fully swaps the server
+# out — so any browser tab still open from the previous build then gets
+# "Server Action ... was not found on the server" the moment it invokes one.
+# Pinning a stable key here keeps action IDs (for unchanged actions) the same
+# across builds. Passed as a BuildKit secret, not ARG/ENV, so the value never
+# lands in an image layer or the registry build cache.
+RUN --mount=type=secret,id=server_actions_encryption_key,required=true \
+    NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/server_actions_encryption_key)" pnpm build
 
 # ── runner stage ────────────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
