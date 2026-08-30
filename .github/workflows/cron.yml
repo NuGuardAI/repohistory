@@ -1,9 +1,10 @@
 name: NuGuard Stats Cron
 
+# Manual/debug trigger only. The recurring schedule now lives in Azure as the
+# "repohistory-cron" Container Apps Job, so this can't be silently disabled by
+# GitHub's 60-day scheduled-workflow inactivity policy (which is what happened
+# to the old `schedule:` trigger here on 2026-08-11).
 on:
-  schedule:
-    # Runs every 6 hours
-    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 env:

@@ -95,41 +95,43 @@ export async function updateTraffic(installationId: number, repoFilter?: string)
         uniques: referrer.uniques,
       }));
 
-      if (viewsToUpsert.length > 0) {
-        await sql`
-          INSERT INTO views ${sql(viewsToUpsert, 'repo_id', 'date', 'total', 'uniques')}
-          ON CONFLICT (repo_id, date) DO UPDATE SET
-            total = EXCLUDED.total,
-            uniques = EXCLUDED.uniques
-        `;
-      }
+      await sql.begin(async sql => {
+        if (viewsToUpsert.length > 0) {
+          await sql`
+            INSERT INTO views ${sql(viewsToUpsert, 'repo_id', 'date', 'total', 'uniques')}
+            ON CONFLICT (repo_id, date) DO UPDATE SET
+              total = EXCLUDED.total,
+              uniques = EXCLUDED.uniques
+          `;
+        }
 
-      if (clonesToUpsert.length > 0) {
-        await sql`
-          INSERT INTO clones ${sql(clonesToUpsert, 'repo_id', 'date', 'total', 'uniques')}
-          ON CONFLICT (repo_id, date) DO UPDATE SET
-            total = EXCLUDED.total,
-            uniques = EXCLUDED.uniques
-        `;
-      }
+        if (clonesToUpsert.length > 0) {
+          await sql`
+            INSERT INTO clones ${sql(clonesToUpsert, 'repo_id', 'date', 'total', 'uniques')}
+            ON CONFLICT (repo_id, date) DO UPDATE SET
+              total = EXCLUDED.total,
+              uniques = EXCLUDED.uniques
+          `;
+        }
 
-      if (pathsToUpsert.length > 0) {
-        await sql`
-          INSERT INTO paths ${sql(pathsToUpsert, 'repo_id', 'date', 'path', 'total', 'uniques')}
-          ON CONFLICT (repo_id, path, date) DO UPDATE SET
-            total = EXCLUDED.total,
-            uniques = EXCLUDED.uniques
-        `;
-      }
+        if (pathsToUpsert.length > 0) {
+          await sql`
+            INSERT INTO paths ${sql(pathsToUpsert, 'repo_id', 'date', 'path', 'total', 'uniques')}
+            ON CONFLICT (repo_id, path, date) DO UPDATE SET
+              total = EXCLUDED.total,
+              uniques = EXCLUDED.uniques
+          `;
+        }
 
-      if (referrersToUpsert.length > 0) {
-        await sql`
-          INSERT INTO referrers ${sql(referrersToUpsert, 'repo_id', 'date', 'referrer', 'total', 'uniques')}
-          ON CONFLICT (repo_id, referrer, date) DO UPDATE SET
-            total = EXCLUDED.total,
-            uniques = EXCLUDED.uniques
-        `;
-      }
+        if (referrersToUpsert.length > 0) {
+          await sql`
+            INSERT INTO referrers ${sql(referrersToUpsert, 'repo_id', 'date', 'referrer', 'total', 'uniques')}
+            ON CONFLICT (repo_id, referrer, date) DO UPDATE SET
+              total = EXCLUDED.total,
+              uniques = EXCLUDED.uniques
+          `;
+        }
+      });
       result.repositoriesUpdated += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
