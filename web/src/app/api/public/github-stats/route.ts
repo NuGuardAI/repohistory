@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { getLiveCloneDays, mergeCloneDays, type CloneDay } from '@/utils/nuguard/clone-total';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,23 +14,21 @@ const unavailable = () =>
 export async function GET() {
   try {
     const sql = getDb();
-    const [row] = await sql<{ total: string | null; since: string | null; through: string | null }[]>`
-      SELECT SUM(total)::text AS total,
-             MIN(date)::text AS since,
-             MAX(date)::text AS through
-      FROM clones
-      WHERE repo_id = ${NUGUARD_REPO_ID}
-    `;
+    const [stored, live] = await Promise.all([
+      sql<CloneDay[]>`
+        SELECT date::text AS date, total
+        FROM clones
+        WHERE repo_id = ${NUGUARD_REPO_ID}
+      `,
+      getLiveCloneDays(NUGUARD_FULL_NAME),
+    ]);
 
-    if (!row?.since) return unavailable();
+    if (stored.length === 0) return unavailable();
+
+    const { clones, since, through } = mergeCloneDays(stored, live);
 
     return NextResponse.json(
-      {
-        repo: NUGUARD_FULL_NAME,
-        clones: Number(row.total ?? 0),
-        since: row.since,
-        through: row.through,
-      },
+      { repo: NUGUARD_FULL_NAME, clones, since, through },
       { headers: { 'Cache-Control': 'public, max-age=900, s-maxage=3600' } },
     );
   } catch (error) {
